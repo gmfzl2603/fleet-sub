@@ -1,5 +1,14 @@
 export default async () => {
-  const upstream = await fetch('https://raw.githubusercontent.com/gmfzl2603/ws-node/main/all-clash.yaml');
+  const upstream = await fetch('https://api.github.com/repos/gmfzl2603/ws-node/contents/all-clash.yaml', {
+    headers: {
+      'Authorization': 'Bearer ' + process.env.GH_TOKEN,
+      'Accept': 'application/vnd.github.raw+json',
+      'User-Agent': 'fleet-sub'
+    }
+  });
+  if (!upstream.ok) {
+    return new Response('upstream error: ' + upstream.status, { status: 502 });
+  }
   const body = await upstream.text();
   const title = '🚀 免费VPS舰队';
   return new Response(body, {
