@@ -1,6 +1,8 @@
 // 面板数据接口：GET /stats-data?k=<STATS_KEY>
 // 返回每用户（x/y/z/shared，另有 unknown 兜底）的今日总量、最近一个 5 分钟桶
 // 的字节数与速率换算、近 30 天每日总量，以及每节点今日量。时间口径 UTC+8。
+// 图表扩展（只增不改）：每用户另带今日分时数组 todayHours / todayHoursUp /
+// todayHoursDown（长度 24，UTC+8 小时）与今日 5 分钟桶序列 todayBuckets。
 import { getStore } from '@netlify/blobs';
 import { userOf } from './usermap.mjs';
 
@@ -67,6 +69,13 @@ export default async (req) => {
     dailyByGroupDate[g] = {};
     for (const d of dates) dailyByGroupDate[g][d] = users[g].daily.find((x) => x.date === d);
   }
+  // 今日分时（UTC+8 小时）与今日 5 分钟桶序列的累加器，按用户分组、跨节点合并
+  const hourAcc = {};
+  const bucketAcc = {};
+  for (const g of GROUPS) {
+    hourAcc[g] = { up: new Array(24).fill(0), down: new Array(24).fill(0) };
+    bucketAcc[g] = new Map(); // ts -> { ts, up, down }
+  }
   const nodes = {};
 
   await Promise.all(
@@ -89,6 +98,18 @@ export default async (req) => {
             if (date === today) {
               nodes[node].todayUp += up;
               nodes[node].todayDown += down;
+              // 小时归属按桶 ts 本身换算 UTC+8，不用 day key 的日期字符串推算，
+              // 避免 UTC 日界与 UTC+8 日界不一致时错位
+              const hour = Math.floor(((tsNum + 8 * 3600) % 86400) / 3600);
+              hourAcc[g].up[hour] += up;
+              hourAcc[g].down[hour] += down;
+              let bk = bucketAcc[g].get(tsNum);
+              if (!bk) {
+                bk = { ts: tsNum, up: 0, down: 0 };
+                bucketAcc[g].set(tsNum, bk);
+              }
+              bk.up += up;
+              bk.down += down;
               const lb = users[g].lastBucket;
               if (!lb || tsNum > lb.ts) {
                 users[g].lastBucket = { ts: tsNum, up, down, rateBps: (up + down) / BUCKET_SEC };
@@ -109,6 +130,10 @@ export default async (req) => {
     users[g].todayUp = t ? t.up : 0;
     users[g].todayDown = t ? t.down : 0;
     users[g].daily = users[g].daily.map((d) => ({ date: d.date, up: d.up, down: d.down, total: d.up + d.down }));
+    users[g].todayHoursUp = hourAcc[g].up;
+    users[g].todayHoursDown = hourAcc[g].down;
+    users[g].todayHours = hourAcc[g].up.map((v, i) => v + hourAcc[g].down[i]);
+    users[g].todayBuckets = [...bucketAcc[g].values()].sort((a, b) => a.ts - b.ts);
   }
   if (users.unknown.todayUp + users.unknown.todayDown === 0 && !users.unknown.lastBucket) {
     delete users.unknown;
