@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>舰队用量面板</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0f1115; color: #e6e8ec; font: 14px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 18px; margin: 4px 0 2px; }
+  .sub { color: #8b93a3; font-size: 12px; margin-bottom: 14px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+  .card { background: #171a21; border: 1px solid #262b36; border-radius: 10px; padding: 12px 14px; }
+  .card .name { font-weight: 600; font-size: 15px; }
+  .card .rate { font-size: 22px; margin: 6px 0 2px; }
+  .card .rate small { font-size: 12px; color: #8b93a3; }
+  .card .today { color: #aeb6c4; font-size: 13px; }
+  h2 { font-size: 15px; margin: 20px 0 8px; }
+  table { width: 100%; border-collapse: collapse; background: #171a21; border: 1px solid #262b36; border-radius: 10px; overflow: hidden; }
+  th, td { padding: 7px 10px; text-align: right; border-bottom: 1px solid #22262f; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  th { color: #8b93a3; font-weight: 500; background: #14161c; }
+  td:first-child, th:first-child { text-align: left; }
+  tr:last-child td { border-bottom: none; }
+  .scroll { overflow-x: auto; }
+  .err { color: #ff8080; }
+  .hidden { display: none; }
+  #gate { max-width: 320px; margin: 80px auto; background: #171a21; border: 1px solid #262b36; border-radius: 10px; padding: 20px; }
+  #gate input { width: 100%; padding: 9px; border-radius: 6px; border: 1px solid #333a48; background: #0f1115; color: #e6e8ec; margin: 10px 0; }
+  #gate button { width: 100%; padding: 9px; border: 0; border-radius: 6px; background: #2f6fed; color: #fff; font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="gate">
+  <div style="font-size:16px;font-weight:600">舰队用量面板</div>
+  <input id="pw" type="password" placeholder="输入面板口令" autocomplete="off">
+  <button id="go">打开</button>
+  <div id="gateErr" class="err"></div>
+</div>
+
+<div id="main" class="wrap hidden">
+  <h1>🚀 免费VPS舰队 · 用量面板</h1>
+  <div class="sub" id="meta">加载中…</div>
+  <div class="cards" id="cards"></div>
+  <h2>近 30 天每日用量</h2>
+  <div class="scroll"><table id="daily"><thead></thead><tbody></tbody></table></div>
+  <h2>节点今日用量</h2>
+  <div class="scroll"><table id="nodes"><thead><tr><th>节点</th><th>上行</th><th>下行</th><th>合计</th></tr></thead><tbody></tbody></table></div>
+</div>
+
+<script>
+const GROUP_LABEL = { x: '用户 X', y: '用户 Y', z: '用户 Z', shared: '共享（前置/自用）', unknown: '未知钥匙' };
+const ORDER = ['x', 'y', 'z', 'shared', 'unknown'];
+
+function fmtBytes(n) {
+  if (!n) return '0 B';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return n.toFixed(n >= 100 ? 0 : n >= 10 ? 1 : 2) + ' ' + u[i];
+}
+function fmtRate(bps) { return fmtBytes(bps) + '/s'; }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+let timer = null;
+async function load() {
+  const k = sessionStorage.getItem('stats_k') || '';
+  const res = await fetch('/stats-data?k=' + encodeURIComponent(k), { cache: 'no-store' });
+  if (res.status === 403) {
+    sessionStorage.removeItem('stats_k');
+    document.getElementById('main').classList.add('hidden');
+    document.getElementById('gate').classList.remove('hidden');
+    document.getElementById('gateErr').textContent = '口令不正确';
+    if (timer) { clearInterval(timer); timer = null; }
+    return;
+  }
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || '加载失败');
+  render(data);
+  document.getElementById('gate').classList.add('hidden');
+  document.getElementById('main').classList.remove('hidden');
+  if (!timer) timer = setInterval(() => load().catch(() => {}), 30000);
+}
+
+function render(data) {
+  const t = new Date(data.generatedAt * 1000);
+  document.getElementById('meta').textContent =
+    '今日（UTC+8）：' + data.today + ' · 更新于 ' + t.toLocaleTimeString('zh-CN') + ' · 每 30 秒自动刷新';
+  const cards = document.getElementById('cards');
+  cards.innerHTML = '';
+  for (const g of ORDER) {
+    const u = data.users[g];
+    if (!u) continue;
+    const rate = u.lastBucket ? u.lastBucket.rateBps : 0;
+    const div = document.createElement('div');
+    div.className = 'card';
+    div.innerHTML = '<div class="name">' + esc(GROUP_LABEL[g] || g) + '</div>' +
+      '<div class="rate">' + fmtRate(rate) + ' <small>实时（最近5分钟桶）</small></div>' +
+      '<div class="today">今日合计 ' + fmtBytes(u.todayUp + u.todayDown) +
+      '（↑' + fmtBytes(u.todayUp) + ' ↓' + fmtBytes(u.todayDown) + '）</div>';
+    cards.appendChild(div);
+  }
+  const groups = ORDER.filter(g => data.users[g]);
+  const thead = document.querySelector('#daily thead');
+  thead.innerHTML = '<tr><th>日期</th>' + groups.map(g => '<th>' + esc(GROUP_LABEL[g] || g) + '</th>').join('') + '<th>总计</th></tr>';
+  const tbody = document.querySelector('#daily tbody');
+  tbody.innerHTML = '';
+  const dates = data.users[groups[0]].daily.map(d => d.date);
+  for (const date of dates) {
+    let total = 0;
+    const cells = groups.map(g => {
+      const d = data.users[g].daily.find(x => x.date === date);
+      const v = d ? d.total : 0;
+      total += v;
+      return '<td>' + fmtBytes(v) + '</td>';
+    }).join('');
+    tbody.innerHTML += '<tr><td>' + date + '</td>' + cells + '<td>' + fmtBytes(total) + '</td></tr>';
+  }
+  const ntbody = document.querySelector('#nodes tbody');
+  ntbody.innerHTML = data.nodes.map(n =>
+    '<tr><td>' + esc(n.node) + '</td><td>' + fmtBytes(n.up) + '</td><td>' + fmtBytes(n.down) + '</td><td>' + fmtBytes(n.total) + '</td></tr>'
+  ).join('') || '<tr><td colspan="4">暂无数据</td></tr>';
+}
+
+document.getElementById('go').addEventListener('click', () => {
+  sessionStorage.setItem('stats_k', document.getElementById('pw').value.trim());
+  load().catch(e => { document.getElementById('gateErr').textContent = e.message; });
+});
+document.getElementById('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('go').click(); });
+if (sessionStorage.getItem('stats_k')) load().catch(() => {});
+</script>
+</body>
+</html>
