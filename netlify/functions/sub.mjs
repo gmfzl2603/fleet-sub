@@ -1,5 +1,7 @@
-export default async () => {
-  const upstream = await fetch('https://api.github.com/repos/gmfzl2603/ws-node/contents/all-clash.yaml', {
+export default async (req) => {
+  const u = (new URL(req.url).searchParams.get('u') || '').toLowerCase();
+  const file = ['x', 'y', 'z'].includes(u) ? 'all-clash-' + u + '.yaml' : 'all-clash.yaml';
+  const upstream = await fetch('https://api.github.com/repos/gmfzl2603/ws-node/contents/' + file, {
     headers: {
       'Authorization': 'Bearer ' + process.env.GH_TOKEN,
       'Accept': 'application/vnd.github.raw+json',
@@ -10,7 +12,7 @@ export default async () => {
     return new Response('upstream error: ' + upstream.status, { status: 502 });
   }
   const body = await upstream.text();
-  const title = '🚀 免费VPS舰队';
+  const title = u ? '🚀 免费VPS舰队-' + u.toUpperCase() : '🚀 免费VPS舰队';
   return new Response(body, {
     headers: {
       'Content-Type': 'text/yaml; charset=utf-8',
@@ -21,5 +23,4 @@ export default async () => {
     }
   });
 };
-
 export const config = { path: '/sub' };
