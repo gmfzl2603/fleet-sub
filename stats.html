@@ -18,6 +18,13 @@
   .card .rate small { font-size: 12px; color: #8b93a3; }
   .card .today { color: #aeb6c4; font-size: 13px; }
   h2 { font-size: 15px; margin: 20px 0 8px; }
+  .usec { background: #171a21; border: 1px solid #262b36; border-radius: 10px; padding: 14px 16px; margin-top: 14px; }
+  .usec h3 { font-size: 15px; margin: 0 0 2px; }
+  .usec .sum { color: #aeb6c4; font-size: 13px; margin-bottom: 6px; }
+  .usec .chart-title { color: #8b93a3; font-size: 12px; margin: 12px 0 2px; }
+  .usec svg { width: 100%; height: auto; display: block; }
+  .nodata { color: #8b93a3; font-size: 13px; padding: 18px 0; text-align: center; }
+  details.usec summary { cursor: pointer; font-size: 15px; font-weight: 600; }
   table { width: 100%; border-collapse: collapse; background: #171a21; border: 1px solid #262b36; border-radius: 10px; overflow: hidden; }
   th, td { padding: 7px 10px; text-align: right; border-bottom: 1px solid #22262f; font-variant-numeric: tabular-nums; white-space: nowrap; }
   th { color: #8b93a3; font-weight: 500; background: #14161c; }
@@ -43,6 +50,7 @@
   <h1>🚀 免费VPS舰队 · 用量面板</h1>
   <div class="sub" id="meta">加载中…</div>
   <div class="cards" id="cards"></div>
+  <div id="sections"></div>
   <h2>近 30 天每日用量</h2>
   <div class="scroll"><table id="daily"><thead></thead><tbody></tbody></table></div>
   <h2>节点今日用量</h2>
@@ -51,6 +59,7 @@
 
 <script>
 const GROUP_LABEL = { x: '用户 X', y: '用户 Y', z: '用户 Z', shared: '共享（前置/自用）', unknown: '未知钥匙' };
+const GROUP_COLOR = { x: '#5b9dff', y: '#3fb970', z: '#e8a13a', shared: '#9aa3b2', unknown: '#c05b5b' };
 const ORDER = ['x', 'y', 'z', 'shared', 'unknown'];
 
 function fmtBytes(n) {
@@ -62,6 +71,113 @@ function fmtBytes(n) {
 }
 function fmtRate(bps) { return fmtBytes(bps) + '/s'; }
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+// 把最大值向上取到 1/1.5/2/2.5/3/4/5/6/8/10 × 10^n，作为图表 Y 轴上限
+function niceCeil(v) {
+  if (!(v > 0)) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  const m = v / p;
+  for (const s of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m <= s) return s * p;
+  return 10 * p;
+}
+
+const CH = { W: 720, H: 210, L: 54, R: 10, T: 18, B: 24 };
+function gridSVG(maxV, plotW, plotH) {
+  // 4 条横向网格线 + Y 轴刻度文字
+  let s = '';
+  for (let i = 0; i <= 4; i++) {
+    const y = CH.T + plotH - (plotH * i) / 4;
+    s += '<line x1="' + CH.L + '" y1="' + y + '" x2="' + (CH.L + plotW) + '" y2="' + y +
+      '" stroke="#262b36" stroke-width="1"/>' +
+      '<text x="' + (CH.L - 6) + '" y="' + (y + 4) + '" fill="#8b93a3" font-size="10" text-anchor="end">' +
+      fmtBytes((maxV * i) / 4) + '</text>';
+  }
+  return s;
+}
+
+// 今日分时柱状图：24 根堆叠柱（下行=主色，上行=同色半透明叠在上方）
+function barChartSVG(upArr, downArr, color) {
+  const up = upArr || [], down = downArr || [];
+  const totals = down.map((d, i) => d + (up[i] || 0));
+  const maxV0 = Math.max.apply(null, totals.concat([0]));
+  if (!maxV0) return '<div class="nodata">暂无数据</div>';
+  const maxV = niceCeil(maxV0);
+  const plotW = CH.W - CH.L - CH.R, plotH = CH.H - CH.T - CH.B;
+  const slot = plotW / 24, bw = Math.max(4, slot * 0.62);
+  let s = '<svg viewBox="0 0 ' + CH.W + ' ' + CH.H + '" role="img">' + gridSVG(maxV, plotW, plotH);
+  let peak = 0;
+  for (let h = 0; h < 24; h++) {
+    const x = CH.L + slot * h + (slot - bw) / 2;
+    const hd = (down[h] / maxV) * plotH, hu = ((up[h] || 0) / maxV) * plotH;
+    const yBase = CH.T + plotH;
+    if (totals[h] > totals[peak]) peak = h;
+    s += '<rect x="' + x + '" y="' + (yBase - hd) + '" width="' + bw + '" height="' + hd +
+      '" fill="' + color + '"><title>' + h + ':00 下行 ' + fmtBytes(down[h]) + '</title></rect>';
+    if (hu > 0) s += '<rect x="' + x + '" y="' + (yBase - hd - hu) + '" width="' + bw + '" height="' + hu +
+      '" fill="' + color + '" fill-opacity="0.45"><title>' + h + ':00 上行 ' + fmtBytes(up[h] || 0) + '</title></rect>';
+    if (h % 3 === 0) s += '<text x="' + (CH.L + slot * h + slot / 2) + '" y="' + (CH.H - 8) +
+      '" fill="#8b93a3" font-size="10" text-anchor="middle">' + String(h).padStart(2, '0') + '</text>';
+  }
+  // 峰值标注
+  const px = CH.L + slot * peak + slot / 2;
+  const py = CH.T + plotH - (totals[peak] / maxV) * plotH;
+  const anchor = px < 70 ? 'start' : px > CH.W - 70 ? 'end' : 'middle';
+  s += '<text x="' + px + '" y="' + (py - 5) + '" fill="#e6e8ec" font-size="11" font-weight="600" text-anchor="' +
+    anchor + '">峰值 ' + fmtBytes(totals[peak]) + '</text>';
+  return s + '</svg>';
+}
+
+// 近 30 天折线图：daily 为今日在前的数组，内部倒序为时间正序；带面积填充与峰值点
+function lineChartSVG(daily, color) {
+  const rows = (daily || []).slice().reverse();
+  const maxV0 = Math.max.apply(null, rows.map(d => d.total).concat([0]));
+  if (!rows.length || !maxV0) return '<div class="nodata">暂无数据</div>';
+  const maxV = niceCeil(maxV0);
+  const plotW = CH.W - CH.L - CH.R, plotH = CH.H - CH.T - CH.B;
+  const X = i => CH.L + (rows.length === 1 ? plotW / 2 : (plotW * i) / (rows.length - 1));
+  const Y = v => CH.T + plotH - (v / maxV) * plotH;
+  let s = '<svg viewBox="0 0 ' + CH.W + ' ' + CH.H + '" role="img">' + gridSVG(maxV, plotW, plotH);
+  const pts = rows.map((d, i) => X(i).toFixed(1) + ',' + Y(d.total).toFixed(1));
+  s += '<path d="M' + pts.join(' L') + ' L' + X(rows.length - 1).toFixed(1) + ',' + (CH.T + plotH) +
+    ' L' + X(0).toFixed(1) + ',' + (CH.T + plotH) + ' Z" fill="' + color + '" fill-opacity="0.16"/>';
+  s += '<path d="M' + pts.join(' L') + '" fill="none" stroke="' + color + '" stroke-width="2"/>';
+  let peak = 0;
+  rows.forEach((d, i) => {
+    if (d.total > rows[peak].total) peak = i;
+    s += '<circle cx="' + X(i) + '" cy="' + Y(d.total) + '" r="2.2" fill="' + color +
+      '"><title>' + d.date + ' ' + fmtBytes(d.total) + '</title></circle>';
+  });
+  const px = X(peak);
+  const anchor = px < 80 ? 'start' : px > CH.W - 80 ? 'end' : 'middle';
+  s += '<circle cx="' + px + '" cy="' + Y(rows[peak].total) + '" r="3.6" fill="none" stroke="#e6e8ec" stroke-width="1.4"/>' +
+    '<text x="' + px + '" y="' + (Y(rows[peak].total) - 8) + '" fill="#e6e8ec" font-size="11" font-weight="600" text-anchor="' +
+    anchor + '">' + fmtBytes(rows[peak].total) + '</text>';
+  // X 轴日期：首、中、尾共 5 个刻度
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => Math.round(f * (rows.length - 1)));
+  for (const i of new Set(ticks)) {
+    s += '<text x="' + X(i) + '" y="' + (CH.H - 8) + '" fill="#8b93a3" font-size="10" text-anchor="middle">' +
+      rows[i].date.slice(5) + '</text>';
+  }
+  return s + '</svg>';
+}
+
+function sectionHTML(g, u, folded) {
+  const color = GROUP_COLOR[g] || '#5b9dff';
+  const charts =
+    '<div class="chart-title">今日分时（柱：下行 + 上行，UTC+8）</div>' +
+    barChartSVG(u.todayHoursUp, u.todayHoursDown, color) +
+    '<div class="chart-title">近 30 天每日总量（折线）</div>' +
+    lineChartSVG(u.daily, color);
+  const sum = '<div class="sum">今日合计 ' + fmtBytes(u.todayUp + u.todayDown) +
+    '（↑' + fmtBytes(u.todayUp) + ' ↓' + fmtBytes(u.todayDown) + '）</div>';
+  if (folded) {
+    return '<details class="usec" ontoggle="window.__fold_' + g + '=this.open"' +
+      (window['__fold_' + g] ? ' open' : '') + '><summary>' + esc(GROUP_LABEL[g] || g) + '</summary>' +
+      sum + charts + '</details>';
+  }
+  return '<div class="usec"><h3 style="color:' + color + '">' + esc(GROUP_LABEL[g] || g) + '</h3>' +
+    sum + charts + '</div>';
+}
 
 let timer = null;
 async function load() {
@@ -101,6 +217,17 @@ function render(data) {
       '（↑' + fmtBytes(u.todayUp) + ' ↓' + fmtBytes(u.todayDown) + '）</div>';
     cards.appendChild(div);
   }
+  // 每用户一节：x/y/z 展开，shared/unknown 折叠放最后
+  const sec = document.getElementById('sections');
+  let html = '';
+  for (const g of ['x', 'y', 'z']) {
+    if (data.users[g]) html += sectionHTML(g, data.users[g], false);
+  }
+  for (const g of ['shared', 'unknown']) {
+    if (data.users[g]) html += sectionHTML(g, data.users[g], true);
+  }
+  sec.innerHTML = html;
+
   const groups = ORDER.filter(g => data.users[g]);
   const thead = document.querySelector('#daily thead');
   thead.innerHTML = '<tr><th>日期</th>' + groups.map(g => '<th>' + esc(GROUP_LABEL[g] || g) + '</th>').join('') + '<th>总计</th></tr>';
