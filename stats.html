@@ -27,6 +27,18 @@
   .daynav button:disabled { opacity: 0.35; cursor: default; }
   .daynav select { padding: 4px 6px; border: 1px solid #333a48; border-radius: 6px; background: #101319; color: #e6e8ec; font-size: 12px; }
   .usec svg { width: 100%; height: auto; display: block; }
+  .dom-note { color: #8b93a3; font-size: 11px; margin: 0 0 4px; }
+  .dom-row { display: grid; grid-template-columns: minmax(110px, 1.3fr) 1fr auto auto; gap: 8px; align-items: center; padding: 3px 0; border-bottom: 1px solid #1d212b; font-size: 12.5px; }
+  .dom-row:last-child { border-bottom: none; }
+  .dom-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dom-tag { background: #2a3040; color: #aeb6c4; border-radius: 4px; padding: 0 5px; font-size: 11px; margin-left: 6px; white-space: nowrap; }
+  .dom-bar { background: #22262f; border-radius: 3px; height: 8px; overflow: hidden; }
+  .dom-bar i { display: block; height: 100%; }
+  .dom-num { font-variant-numeric: tabular-nums; color: #aeb6c4; white-space: nowrap; }
+  .dom-conn { color: #8b93a3; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .top-row { display: grid; grid-template-columns: 26px minmax(110px, 1.3fr) 1fr auto auto; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid #1d212b; font-size: 13px; }
+  .top-row:last-child { border-bottom: none; }
+  .top-rank { color: #8b93a3; font-variant-numeric: tabular-nums; text-align: right; }
   .nodata { color: #8b93a3; font-size: 13px; padding: 18px 0; text-align: center; }
   details.usec summary { cursor: pointer; font-size: 15px; font-weight: 600; }
   table { width: 100%; border-collapse: collapse; background: #171a21; border: 1px solid #262b36; border-radius: 10px; overflow: hidden; }
@@ -54,6 +66,8 @@
   <h1>🚀 免费VPS舰队 · 用量面板</h1>
   <div class="sub" id="meta">加载中…</div>
   <div class="cards" id="cards"></div>
+  <h2>🔥 热门站点榜（今日 · 全舰队）</h2>
+  <div class="usec" id="topdoms" style="margin-top:0"></div>
   <div id="sections"></div>
   <h2>近 30 天每日用量</h2>
   <div class="scroll"><table id="daily"><thead></thead><tbody></tbody></table></div>
@@ -202,6 +216,63 @@ function dayChartHTML(g, u, today, color) {
     barChartSVG(up, down, color, '当日暂无数据');
 }
 
+// 已知平台域名的中文归类（后缀匹配为主，CDN 域名用子串兜底）；顺序即优先级
+const HOST_TAG_RULES = [
+  { tag: '成人视频', suf: ['pornhub.com', 'phncdn.com', 'missav.live', 'missav.com', 'surrit.com'] },
+  { tag: 'YouTube 视频', suf: ['youtube.com', 'googlevideo.com', 'ytimg.com', 'youtube-nocookie.com', 'youtu.be'] },
+  { tag: '抖音/TikTok', suf: ['tiktok.com', 'douyin.com', 'iesdouyin.com', 'musical.ly'], sub: ['tiktok', 'douyin', 'snssdk', 'amemv'] },
+  { tag: 'Netflix', suf: ['netflix.com', 'nflxvideo.net', 'nflximg.net', 'nflxso.net', 'nflxext.com'] },
+  { tag: '哔哩哔哩', suf: ['bilibili.com', 'biliapi.net', 'bilivideo.com', 'hdslb.com'], sub: ['bilibili'] },
+  { tag: '腾讯视频', suf: ['v.qq.com', 'video.qq.com'], sub: ['tencentvideo'] },
+  { tag: '爱奇艺', suf: ['iqiyi.com', 'iqiyipic.com'] },
+  { tag: '优酷', suf: ['youku.com', 'ykimg.com'] },
+  { tag: 'Telegram', suf: ['telegram.org', 'telegram.me', 't.me', 'telegra.ph'], sub: ['telegram'] },
+  { tag: 'Meta 系', suf: ['facebook.com', 'instagram.com', 'fbcdn.net', 'cdninstagram.com', 'whatsapp.com', 'whatsapp.net', 'messenger.com', 'fb.com', 'meta.com'] },
+  { tag: 'X（原推特）', suf: ['twitter.com', 'x.com', 'twimg.com', 't.co'] },
+  { tag: 'GitHub', suf: ['github.com', 'githubusercontent.com', 'githubassets.com', 'github.io'] },
+  { tag: 'Twitch', suf: ['twitch.tv', 'ttvnw.net'] },
+  { tag: 'Spotify', suf: ['spotify.com', 'scdn.co'] },
+  { tag: 'Reddit', suf: ['reddit.com', 'redd.it', 'redditmedia.com'] },
+  { tag: '维基百科', suf: ['wikipedia.org', 'wikimedia.org'] },
+  { tag: 'Google', suf: ['google.com', 'gstatic.com', 'googleapis.com', 'googleusercontent.com', 'ggpht.com'] },
+  { tag: 'Apple', suf: ['apple.com', 'icloud.com', 'mzstatic.com'] },
+  { tag: '微软', suf: ['microsoft.com', 'bing.com', 'live.com', 'windows.net', 'azureedge.net'] },
+  { tag: 'Cloudflare', suf: ['cloudflare.com', 'cloudflare.net'] },
+];
+function tagForHost(host) {
+  if (host === '_other_') return '其余小站点（合并）';
+  const h = String(host || '').toLowerCase();
+  for (const r of HOST_TAG_RULES) {
+    if ((r.suf || []).some(s => h === s || h.endsWith('.' + s))) return r.tag;
+    if ((r.sub || []).some(s => h.indexOf(s) >= 0)) return r.tag;
+  }
+  return '';
+}
+
+// 流量去向：所选日期（与逐时图同一选择）的 Top 域名。
+// 数据：今天用 domainsToday，其余日期用 domainsByDay[date]（stats-data v2）。
+function domainsHTML(g, u, today, color) {
+  const dates = (u.daily || []).map(d => d.date);
+  let sel = window['__day_' + g];
+  if (!sel || dates.indexOf(sel) < 0) sel = today;
+  const list = sel === today ? (u.domainsToday || []) : ((u.domainsByDay || {})[sel] || []);
+  const title = '<div class="chart-title">流量去向（域名级 Top ' + (sel === today ? 50 : 30) + '）</div>' +
+    '<div class="dom-note">只能统计到域名，看不到完整网址、页面内容与搜索词</div>';
+  if (!list.length) return title + '<div class="nodata">当日暂无去向数据</div>';
+  const sum = list.reduce((s, d) => s + d.up + d.down, 0) || 1;
+  const rows = list.map(d => {
+    const tot = d.up + d.down;
+    const pct = (tot / sum) * 100;
+    const tag = tagForHost(d.host);
+    return '<div class="dom-row"><span class="dom-host">' + esc(d.host) +
+      (tag ? '<span class="dom-tag">' + esc(tag) + '</span>' : '') + '</span>' +
+      '<span class="dom-bar"><i style="width:' + Math.max(1, pct).toFixed(1) + '%;background:' + color + '"></i></span>' +
+      '<span class="dom-num">↓' + fmtBytes(d.down) + ' · ' + (pct >= 0.1 ? pct.toFixed(1) : '<0.1') + '%</span>' +
+      '<span class="dom-conn">' + d.conns + ' 次连接</span></div>';
+  }).join('');
+  return title + '<div class="dom-list">' + rows + '</div>';
+}
+
 // 切到指定日期（下拉、折线图点选共用），用最近一次数据重绘
 function pickDay(g, date) {
   window['__day_' + g] = date;
@@ -223,6 +294,7 @@ function sectionHTML(g, u, folded, today) {
   const color = GROUP_COLOR[g] || '#5b9dff';
   const charts =
     dayChartHTML(g, u, today, color) +
+    domainsHTML(g, u, today, color) +
     '<div class="chart-title">近 30 天每日总量（折线，点日期看逐时）</div>' +
     lineChartSVG(u.daily, color, g);
   const sum = '<div class="sum">今日合计 ' + fmtBytes(u.todayUp + u.todayDown) +
@@ -275,6 +347,24 @@ function render(data) {
       '（↑' + fmtBytes(u.todayUp) + ' ↓' + fmtBytes(u.todayDown) + '）</div>';
     cards.appendChild(div);
   }
+  // 全舰队热门站点榜（今日，不分用户）：域名、归类、用过的人数、总下载量
+  const td = document.getElementById('topdoms');
+  const tops = data.topDomains || [];
+  if (!tops.length) {
+    td.innerHTML = '<div class="nodata">今日暂无目的地数据</div>';
+  } else {
+    const maxDown = Math.max.apply(null, tops.map(d => d.down).concat([1]));
+    td.innerHTML = tops.map((d, i) => {
+      const tag = tagForHost(d.host);
+      return '<div class="top-row"><span class="top-rank">' + (i + 1) + '</span>' +
+        '<span class="dom-host">' + esc(d.host) +
+        (tag ? '<span class="dom-tag">' + esc(tag) + '</span>' : '') + '</span>' +
+        '<span class="dom-bar"><i style="width:' + Math.max(1, (d.down / maxDown) * 100).toFixed(1) + '%;background:#5b9dff"></i></span>' +
+        '<span class="dom-conn">' + d.users + ' 人用过</span>' +
+        '<span class="dom-num">↓' + fmtBytes(d.down) + '</span></div>';
+    }).join('');
+  }
+
   // 每用户一节：x/y/z 展开，shared/unknown 折叠放最后
   const sec = document.getElementById('sections');
   let html = '';
