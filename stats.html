@@ -22,6 +22,10 @@
   .usec h3 { font-size: 15px; margin: 0 0 2px; }
   .usec .sum { color: #aeb6c4; font-size: 13px; margin-bottom: 6px; }
   .usec .chart-title { color: #8b93a3; font-size: 12px; margin: 12px 0 2px; }
+  .daynav { display: flex; gap: 6px; align-items: center; margin: 2px 0 4px; }
+  .daynav button { padding: 4px 10px; border: 1px solid #333a48; border-radius: 6px; background: #101319; color: #e6e8ec; font-size: 12px; cursor: pointer; }
+  .daynav button:disabled { opacity: 0.35; cursor: default; }
+  .daynav select { padding: 4px 6px; border: 1px solid #333a48; border-radius: 6px; background: #101319; color: #e6e8ec; font-size: 12px; }
   .usec svg { width: 100%; height: auto; display: block; }
   .nodata { color: #8b93a3; font-size: 13px; padding: 18px 0; text-align: center; }
   details.usec summary { cursor: pointer; font-size: 15px; font-weight: 600; }
@@ -95,12 +99,12 @@ function gridSVG(maxV, plotW, plotH) {
   return s;
 }
 
-// 今日分时柱状图：24 根堆叠柱（下行=主色，上行=同色半透明叠在上方）
-function barChartSVG(upArr, downArr, color) {
+// 逐时柱状图：24 根堆叠柱（下行=主色，上行=同色半透明叠在上方）；emptyText 为全零时的占位文案
+function barChartSVG(upArr, downArr, color, emptyText) {
   const up = upArr || [], down = downArr || [];
   const totals = down.map((d, i) => d + (up[i] || 0));
   const maxV0 = Math.max.apply(null, totals.concat([0]));
-  if (!maxV0) return '<div class="nodata">暂无数据</div>';
+  if (!maxV0) return '<div class="nodata">' + (emptyText || '暂无数据') + '</div>';
   const maxV = niceCeil(maxV0);
   const plotW = CH.W - CH.L - CH.R, plotH = CH.H - CH.T - CH.B;
   const slot = plotW / 24, bw = Math.max(4, slot * 0.62);
@@ -128,7 +132,8 @@ function barChartSVG(upArr, downArr, color) {
 }
 
 // 近 30 天折线图：daily 为今日在前的数组，内部倒序为时间正序；带面积填充与峰值点
-function lineChartSVG(daily, color) {
+// 传入 group 时，每个日期点可点击 → 切到该日的逐时图（pickDay）
+function lineChartSVG(daily, color, group) {
   const rows = (daily || []).slice().reverse();
   const maxV0 = Math.max.apply(null, rows.map(d => d.total).concat([0]));
   if (!rows.length || !maxV0) return '<div class="nodata">暂无数据</div>';
@@ -146,6 +151,11 @@ function lineChartSVG(daily, color) {
     if (d.total > rows[peak].total) peak = i;
     s += '<circle cx="' + X(i) + '" cy="' + Y(d.total) + '" r="2.2" fill="' + color +
       '"><title>' + d.date + ' ' + fmtBytes(d.total) + '</title></circle>';
+    if (group) {
+      s += '<circle cx="' + X(i) + '" cy="' + Y(d.total) + '" r="9" fill="#ffffff" fill-opacity="0" ' +
+        'style="cursor:pointer" onclick="pickDay(\'' + group + '\',\'' + d.date + '\')">' +
+        '<title>查看 ' + d.date + ' 逐时</title></circle>';
+    }
   });
   const px = X(peak);
   const anchor = px < 80 ? 'start' : px > CH.W - 80 ? 'end' : 'middle';
@@ -161,13 +171,60 @@ function lineChartSVG(daily, color) {
   return s + '</svg>';
 }
 
-function sectionHTML(g, u, folded) {
+// 逐日逐时图：标题 + 日期导航（上一天/下一天 + 下拉）+ 24 小时柱状图
+// 所选日期存 window.__day_<g>，各用户节独立，30 秒刷新重绘时保留
+function dayChartHTML(g, u, today, color) {
+  const dates = (u.daily || []).map(d => d.date); // 今日在前，共 30 天
+  let sel = window['__day_' + g];
+  if (!sel || dates.indexOf(sel) < 0) sel = today;
+  const idx = dates.indexOf(sel);
+  const isToday = sel === today;
+  const title = isToday
+    ? '今日分时（柱：下行 + 上行，UTC+8）'
+    : Number(sel.slice(5, 7)) + '月' + Number(sel.slice(8, 10)) + '日 · 逐时（柱：下行 + 上行，UTC+8）';
+  const opts = dates.map(d => {
+    const row = (u.daily || []).find(x => x.date === d);
+    const tot = row ? row.total : 0;
+    return '<option value="' + d + '"' + (d === sel ? ' selected' : '') + '>' +
+      d + (tot > 0 ? ' · ' + fmtBytes(tot) : ' · 无用量') + '</option>';
+  }).join('');
+  const nav = '<div class="daynav">' +
+    '<button onclick="stepDay(\'' + g + '\',1)"' + (idx >= dates.length - 1 ? ' disabled' : '') + '>← 上一天</button>' +
+    '<select onchange="pickDay(\'' + g + '\',this.value)">' + opts + '</select>' +
+    '<button onclick="stepDay(\'' + g + '\',-1)"' + (idx <= 0 ? ' disabled' : '') + '>下一天 →</button></div>';
+  let up = null, down = null;
+  if (isToday) { up = u.todayHoursUp; down = u.todayHoursDown; }
+  else {
+    const hd = (u.hoursByDay || {})[sel];
+    if (hd) { up = hd.up; down = hd.down; }
+  }
+  return '<div class="chart-title">' + title + '</div>' + nav +
+    barChartSVG(up, down, color, '当日暂无数据');
+}
+
+// 切到指定日期（下拉、折线图点选共用），用最近一次数据重绘
+function pickDay(g, date) {
+  window['__day_' + g] = date;
+  if (window.__lastData) render(window.__lastData);
+}
+// 上一天/下一天：daily 为今日在前，delta=+1 更旧、-1 更新
+function stepDay(g, delta) {
+  const data = window.__lastData;
+  const u = data && data.users[g];
+  if (!u) return;
+  const dates = (u.daily || []).map(d => d.date);
+  let idx = dates.indexOf(window['__day_' + g] || data.today);
+  if (idx < 0) idx = 0;
+  const ni = Math.max(0, Math.min(dates.length - 1, idx + delta));
+  pickDay(g, dates[ni]);
+}
+
+function sectionHTML(g, u, folded, today) {
   const color = GROUP_COLOR[g] || '#5b9dff';
   const charts =
-    '<div class="chart-title">今日分时（柱：下行 + 上行，UTC+8）</div>' +
-    barChartSVG(u.todayHoursUp, u.todayHoursDown, color) +
-    '<div class="chart-title">近 30 天每日总量（折线）</div>' +
-    lineChartSVG(u.daily, color);
+    dayChartHTML(g, u, today, color) +
+    '<div class="chart-title">近 30 天每日总量（折线，点日期看逐时）</div>' +
+    lineChartSVG(u.daily, color, g);
   const sum = '<div class="sum">今日合计 ' + fmtBytes(u.todayUp + u.todayDown) +
     '（↑' + fmtBytes(u.todayUp) + ' ↓' + fmtBytes(u.todayDown) + '）</div>';
   if (folded) {
@@ -200,6 +257,7 @@ async function load() {
 }
 
 function render(data) {
+  window.__lastData = data;
   const t = new Date(data.generatedAt * 1000);
   document.getElementById('meta').textContent =
     '今日（UTC+8）：' + data.today + ' · 更新于 ' + t.toLocaleTimeString('zh-CN') + ' · 每 30 秒自动刷新';
@@ -221,10 +279,10 @@ function render(data) {
   const sec = document.getElementById('sections');
   let html = '';
   for (const g of ['x', 'y', 'z']) {
-    if (data.users[g]) html += sectionHTML(g, data.users[g], false);
+    if (data.users[g]) html += sectionHTML(g, data.users[g], false, data.today);
   }
   for (const g of ['shared', 'unknown']) {
-    if (data.users[g]) html += sectionHTML(g, data.users[g], true);
+    if (data.users[g]) html += sectionHTML(g, data.users[g], true, data.today);
   }
   sec.innerHTML = html;
 
