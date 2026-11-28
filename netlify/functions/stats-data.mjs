@@ -3,6 +3,9 @@
 // 的字节数与速率换算、近 30 天每日总量，以及每节点今日量。时间口径 UTC+8。
 // 图表扩展（只增不改）：每用户另带今日分时数组 todayHours / todayHoursUp /
 // todayHoursDown（长度 24，UTC+8 小时）与今日 5 分钟桶序列 todayBuckets。
+// 逐日下钻（只增不改）：每用户另带 hoursByDay——{ 'YYYY-MM-DD': { total, up,
+// down } }，近 30 天内逐日 24 小时数组，只含当日有非零数据的日期；日期与小时
+// 均按桶 ts 换算 UTC+8，不只信 day key 的日期字符串。
 import { getStore } from '@netlify/blobs';
 import { userOf } from './usermap.mjs';
 
@@ -72,9 +75,12 @@ export default async (req) => {
   // 今日分时（UTC+8 小时）与今日 5 分钟桶序列的累加器，按用户分组、跨节点合并
   const hourAcc = {};
   const bucketAcc = {};
+  // 逐日逐时累加器：group -> Map<'YYYY-MM-DD', { up: [24], down: [24] }>
+  const hoursAcc = {};
   for (const g of GROUPS) {
     hourAcc[g] = { up: new Array(24).fill(0), down: new Array(24).fill(0) };
     bucketAcc[g] = new Map(); // ts -> { ts, up, down }
+    hoursAcc[g] = new Map();
   }
   const nodes = {};
 
@@ -94,6 +100,19 @@ export default async (req) => {
             if (cell) {
               cell.up += up;
               cell.down += down;
+            }
+            // 逐日逐时归属：日期与小时都按桶 ts 换算 UTC+8（与 todayHours 同口径），
+            // 不只信 day key 的日期串；超出近 30 天范围的桶不收
+            const tsDate = dateOf(tsNum);
+            if (dateSet.has(tsDate)) {
+              const hr = Math.floor(((tsNum + 8 * 3600) % 86400) / 3600);
+              let dayAcc = hoursAcc[g].get(tsDate);
+              if (!dayAcc) {
+                dayAcc = { up: new Array(24).fill(0), down: new Array(24).fill(0) };
+                hoursAcc[g].set(tsDate, dayAcc);
+              }
+              dayAcc.up[hr] += up;
+              dayAcc.down[hr] += down;
             }
             if (date === today) {
               nodes[node].todayUp += up;
@@ -134,6 +153,13 @@ export default async (req) => {
     users[g].todayHoursDown = hourAcc[g].down;
     users[g].todayHours = hourAcc[g].up.map((v, i) => v + hourAcc[g].down[i]);
     users[g].todayBuckets = [...bucketAcc[g].values()].sort((a, b) => a.ts - b.ts);
+    // 逐日逐时：只输出当日有非零数据的日期，省体积
+    const hbd = {};
+    for (const [d, acc] of hoursAcc[g]) {
+      const total = acc.up.map((v, i) => v + acc.down[i]);
+      if (total.some((v) => v > 0)) hbd[d] = { total, up: acc.up, down: acc.down };
+    }
+    users[g].hoursByDay = hbd;
   }
   if (users.unknown.todayUp + users.unknown.todayDown === 0 && !users.unknown.lastBucket) {
     delete users.unknown;
