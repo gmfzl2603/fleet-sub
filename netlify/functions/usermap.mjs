@@ -1,10 +1,14 @@
-// 自动生成：uuid -> 用户 / 节点映射（源：sub-users-keys.json + v6 订阅共享钥匙）
+// 自动生成：uuid -> 用户 / 节点映射（源：sub-users-keys.json + v7 订阅共享钥匙）
 // 重新生成方法见 README-DEPLOY.md。不要手工改单个条目，改源数据后重新生成。
 export const UUID_USER = {
   'c3021aed-629e-4003-b118-646c06dde416': 'shared', // 🇧🇷 巴西 Hoskes ♾️永久
   '174f3d39-6eff-45a3-ad22-bb2acde21c48': 'x', // 🇧🇷 巴西 Hoskes ♾️永久
   '5fffcfdc-a9cf-48b8-9d32-69f5895e8815': 'y', // 🇧🇷 巴西 Hoskes ♾️永久
   '1702ccc3-6866-4ef3-bbed-31d2c118138c': 'z', // 🇧🇷 巴西 Hoskes ♾️永久
+  '2fefc5b9-dd02-4c0c-a18c-906e7d51f910': 'shared', // 🇨🇦 加拿大 Ghaymah ♾️永久
+  '885b1ffa-7c70-4ebe-8063-b01d8b77e281': 'x', // 🇨🇦 加拿大 Ghaymah ♾️永久
+  '538af1dd-2080-4fae-9229-460faf4bf593': 'y', // 🇨🇦 加拿大 Ghaymah ♾️永久
+  'e485f87b-c9d3-4812-a172-d964c8301671': 'z', // 🇨🇦 加拿大 Ghaymah ♾️永久
   '5de5cbb1-f0a8-4940-a7ba-174466ce19f0': 'shared', // 🇨🇦 加拿大 Modelence ♾️永久
   '68f0e0f8-2e26-40a7-afba-7e9ac1811239': 'x', // 🇨🇦 加拿大 Modelence ♾️永久
   'a843651a-57a3-41f7-aad6-78fb38874880': 'y', // 🇨🇦 加拿大 Modelence ♾️永久
@@ -84,6 +88,10 @@ export const UUID_NODE = {
   '174f3d39-6eff-45a3-ad22-bb2acde21c48': '🇧🇷 巴西 Hoskes ♾️永久',
   '5fffcfdc-a9cf-48b8-9d32-69f5895e8815': '🇧🇷 巴西 Hoskes ♾️永久',
   '1702ccc3-6866-4ef3-bbed-31d2c118138c': '🇧🇷 巴西 Hoskes ♾️永久',
+  '2fefc5b9-dd02-4c0c-a18c-906e7d51f910': '🇨🇦 加拿大 Ghaymah ♾️永久',
+  '885b1ffa-7c70-4ebe-8063-b01d8b77e281': '🇨🇦 加拿大 Ghaymah ♾️永久',
+  '538af1dd-2080-4fae-9229-460faf4bf593': '🇨🇦 加拿大 Ghaymah ♾️永久',
+  'e485f87b-c9d3-4812-a172-d964c8301671': '🇨🇦 加拿大 Ghaymah ♾️永久',
   '5de5cbb1-f0a8-4940-a7ba-174466ce19f0': '🇨🇦 加拿大 Modelence ♾️永久',
   '68f0e0f8-2e26-40a7-afba-7e9ac1811239': '🇨🇦 加拿大 Modelence ♾️永久',
   'a843651a-57a3-41f7-aad6-78fb38874880': '🇨🇦 加拿大 Modelence ♾️永久',
